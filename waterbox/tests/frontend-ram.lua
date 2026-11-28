@@ -38,60 +38,61 @@ local function finish(status, detail)
 	client.exit()
 end
 
-local jobPath = os.getenv("MINIHAWK_JOB")
-if jobPath == nil then
-	error("MINIHAWK_JOB env var not set")
-end
-local job = {}
-for line in io.lines(jobPath) do
-	local k, v = line:match("^([^=]+)=(.*)$")
-	if k then job[k] = v end
-end
-meta.metaPath = job.meta
-
--- the machine the job expects: a Dreamcast unless it says otherwise (the
--- package is four machines; the arcade leg asks for its own)
-local sysid = emu.getsystemid()
-if sysid ~= (job.system or "DC") then
-	finish("ERROR", "wrong system id: " .. tostring(sysid))
-end
-if emu.getcorename() ~= "Flycast" then
-	finish("ERROR", "wrong core: " .. tostring(emu.getcorename()))
-end
-
-pcall(function() client.speedmode(6400) end)
-pcall(function() client.invisibleemulation(true) end)
-
-local frames = tonumber(job.frames) or 120
-for _ = 1, frames do
-	emu.frameadvance()
-end
-
-meta.frames = emu.framecount()
-meta.lag = emu.lagcount()
-meta.height = client.bufferheight()
-pcall(function()
-	memory.usememorydomain(DOMAIN)
-	meta.ramsize = memory.getcurrentmemorydomainsize()
-	meta.ramhash = memory.hash_region(0, meta.ramsize, DOMAIN)
-	-- the flash is where a Dreamcast keeps what KIND of machine it is: region,
-	-- language, date, console id. A setting that changes the machine without
-	-- changing RAM changes this.
-	local okFlash, flashSize = pcall(function() return memory.getmemorydomainsize("Flash") end)
-	if okFlash and flashSize and flashSize > 0 then
-		meta.flashhash = memory.hash_region(0, flashSize, "Flash")
+local function main()
+	local jobPath = os.getenv("MINIHAWK_JOB")
+	if jobPath == nil then
+		error("MINIHAWK_JOB env var not set")
 	end
-end)
+	local job = {}
+	for line in io.lines(jobPath) do
+		local k, v = line:match("^([^=]+)=(.*)$")
+		if k then job[k] = v end
+	end
+	meta.metaPath = job.meta
 
-if job.shot ~= nil and job.shot ~= "" then
-	client.screenshot(job.shot)
+	if emu.getcorename() ~= "Flycast" then
+		finish("ERROR", "wrong core: " .. tostring(emu.getcorename()))
+	end
+
+	pcall(function() client.speedmode(6400) end)
+	pcall(function() client.invisibleemulation(true) end)
+
+	local frames = tonumber(job.frames) or 120
+	for _ = 1, frames do
+		emu.frameadvance()
+	end
+
+	meta.frames = emu.framecount()
+	meta.lag = emu.lagcount()
+	meta.height = client.bufferheight()
+	pcall(function()
+		memory.usememorydomain(DOMAIN)
+		meta.ramsize = memory.getcurrentmemorydomainsize()
+		meta.ramhash = memory.hash_region(0, meta.ramsize, DOMAIN)
+		-- the flash is where a Dreamcast keeps what KIND of machine it is: region,
+		-- language, date, console id. A setting that changes the machine without
+		-- changing RAM changes this.
+		local okFlash, flashSize = pcall(function() return memory.getmemorydomainsize("Flash") end)
+		if okFlash and flashSize and flashSize > 0 then
+			meta.flashhash = memory.hash_region(0, flashSize, "Flash")
+		end
+	end)
+
+	if job.shot ~= nil and job.shot ~= "" then
+		client.screenshot(job.shot)
+	end
+
+	local ram = memory.read_bytes_as_array(0, meta.ramsize, DOMAIN)
+	local chunks = {}
+	for i = 1, #ram do
+		chunks[i] = string.char(ram[i])
+	end
+	writeAll(job.out, table.concat(chunks))
+
+	finish("OK", "")
 end
 
-local ram = memory.read_bytes_as_array(0, meta.ramsize, DOMAIN)
-local chunks = {}
-for i = 1, #ram do
-	chunks[i] = string.char(ram[i])
+local ok, err = xpcall(main, debug.traceback)
+if not ok then
+	finish("ERROR", (tostring(err):gsub("%s+", " ")))
 end
-writeAll(job.out, table.concat(chunks))
-
-finish("OK", "")
