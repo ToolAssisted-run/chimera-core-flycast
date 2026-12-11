@@ -203,6 +203,26 @@ else
 	report "arcade:keybinds" SKIP "same content: would prove the Arcade Panel's shipped bindings are the machine's"
 fi
 
+# --- a state stored without drawing is the one stored drawn (turbo states) ---
+# Chimera's Turbo seek runs frames without reading the picture out and stores
+# states on the way: each must be the same bytes as a state stored after the
+# same frames read out (chimera-run --check-turbo-states). triangle.elf draws
+# its polygon early on; the movie is 300 frames of it with nothing pressed,
+# recorded first.
+ts="$work/turbo"
+rm -rf "$ts" && mkdir -p "$ts" && cp "$root/tests/roms/triangle.elf" "$ts/"
+printf '[Input]\nLogKey:#\n' > "$ts/none.txt"
+"$crun" --new-project "$ts/rec.chimeraProject" "$package" "$ts/triangle.elf" "$ts/none.txt" > "$ts/make.log" 2>&1 &&
+	"$crun" --project "$ts/rec.chimeraProject" "$package" --files "$ts" --frames 300 --record "$ts/movie.txt" > "$ts/record.log" 2>&1 &&
+	"$crun" --new-project "$ts/turbo.chimeraProject" "$package" "$ts/triangle.elf" "$ts/movie.txt" > "$ts/make2.log" 2>&1
+"$crun" --project "$ts/turbo.chimeraProject" "$package" --files "$ts" --check-turbo-states 100,200,300 > "$ts/turbo.log" 2>&1
+turbo_rc=$?
+if [ "$turbo_rc" -eq 0 ] && [ "$(grep -c 'turbo-states frame [0-9]*: the same' "$ts/turbo.log")" -eq 3 ]; then
+	report "turbo-states" PASS "states at frames 100, 200 and 300 of triangle.elf are the same bytes drawn or not"
+else
+	report "turbo-states" FAIL "$(grep -m1 'differs' "$ts/turbo.log") (see tests/work/turbo/turbo.log)"
+fi
+
 # --- the bindings the package ships are the machine's when nobody changed them
 # (the base run's project is the machine; its settings are the run's own)
 if out="$(check_keys "keys" "$work/project.base/base.chimeraProject" "Dreamcast Controller")"; then

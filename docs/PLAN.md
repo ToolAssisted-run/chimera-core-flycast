@@ -1731,3 +1731,44 @@ delete one it had just made (Dolphin's vertex arrays drew a grey screen
 black). Nothing in this core's own code changed: its build generates the
 wrappers from miniBox, so this note is the commit that rebuilds it. A test
 runner's host half answers the new opcode with nothing (miniBox b7bc1a2).
+
+## 2026-12-11: a state stored during a Turbo seek holds the frame's picture (Chimera's turbo states check)
+
+Chimera's Turbo seek runs frames without reading the picture out and stores
+states on the way. Such a state must be the same bytes as one stored after
+the same frames read out, or TAStudio's state history check reports it as
+bad. The picture handed out (`g_video`) is in a state and was written only
+when Chimera read it, so with the software renderer a state stored during
+a seek held an older picture than one stored while playing: 1,232,896
+bytes apart at every frame.
+
+`g_video` stays in the state: under opengl-hw and vulkan-hw it is the
+picture a load hands out, and the gate's `gl:picture-after-load` and
+`vk:picture-after-load` control runs rely on it (made `ECL_INVISIBLE` on a
+first try, both failed). Instead `StateSaving` copies the reference
+rasteriser's frame into it, as it already did for Vulkan, so a state holds
+its own frame's picture whether the frame was shown or not. The rows a
+vertical arcade game is turned through are scratch now in no state
+(`g_turned`); they were a vector made on the first frame read out.
+
+The owner decided that every core's test script runs Chimera's check for
+this (user-decided, 2026-12-10). `run-frontend.sh` (`turbo-states`)
+records 300 frames of `triangle.elf` with nothing pressed and runs
+`chimera-run --check-turbo-states 100,200,300` on them with the default
+software renderer: the same at all three frames, about 4 s for the check's
+four runs. Before the change it named `g_video`; with the copy in
+`StateSaving` taken out again, broken on purpose, it named `g_video` again.
+A state at frame 299 with every frame drawn is 3,962,764 bytes either way.
+
+Not fixed, and not in the test: with the OpenGL renderers (opengl,
+opengl-hw) and vulkan-hw, reading the picture out changes more than
+`g_video`. In new processes, one drawing every frame and one drawing none,
+the states at frame 200 differ in 509,513 bytes (opengl), 416,985
+(opengl-hw) and 384,150 (vulkan-hw), where two drawing runs differ in 0, 8
+and 15: the heap and Mesa's state change when a picture is read back
+(`GetVideoBgra`'s `rgb`, `glcache`, `mal`), and so does patch 0020's kept
+frame (`s_chimera_frame_pixels`). Those renderers need the picture read
+out on every frame, or read out without touching the heap; that is left
+for a decision. The check itself also fails under `--gpu` for a reason
+that is not the picture: each of its runs starts from a load, and after a
+load the GPU bridge hands out new GL object numbers (`g_name_marks`).

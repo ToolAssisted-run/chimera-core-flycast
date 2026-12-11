@@ -145,6 +145,11 @@ static void ChimeraCheckVulkanDevice()
 
 static char g_loadError[512];
 static uint32_t g_video[VIDEO_CAPACITY];
+/* The rows a vertical arcade game's picture is turned through
+ * (RotateForCabinet): scratch, in no savestate. It was a vector made on the
+ * first frame read out, so a Turbo seek, which reads none, left the heap
+ * another shape than playing did. */
+ECL_INVISIBLE static uint32_t g_turned[VIDEO_CAPACITY];
 /* the internalResolution setting, as a multiplier: 1 unless a GL renderer came
  * up and the project asked for more. The software rasteriser cannot draw above
  * native, so it leaves this at 1 whatever the setting says. */
@@ -1331,14 +1336,13 @@ static void RotateForCabinet()
 	if (!g_rotateForCabinet || !config::Rotate90) return;
 	const int w = g_videoWidth, h = g_videoHeight;
 	if (w <= 0 || h <= 0 || (size_t)w * h > VIDEO_CAPACITY) return;
-	static std::vector<uint32_t> turned;
-	turned.resize((size_t)w * h);
+	uint32_t *turned = g_turned;
 	/* 270 degrees: the frame's left edge becomes the bottom, so a shooter
 	 * whose scroll ran right-to-left in the sideways frame reads upwards */
 	for (int y = 0; y < h; y++)
 		for (int x = 0; x < w; x++)
 			turned[(size_t)(w - 1 - x) * h + y] = g_video[(size_t)y * w + x];
-	memcpy(g_video, turned.data(), turned.size() * sizeof(uint32_t));
+	memcpy(g_video, turned, (size_t)w * h * sizeof(uint32_t));
 	g_videoWidth = h;
 	g_videoHeight = w;
 }
@@ -1444,6 +1448,16 @@ void chimera_gl_state_saving(void);
 #endif
 ECL_EXPORT void StateSaving(void)
 {
+	/* The reference rasteriser: the picture handed out (g_video) is in a
+	 * state, because the card renderers below hand it out after a load, but
+	 * it is written only when the frontend reads the picture, which a Turbo
+	 * seek does not. So the rasteriser's frame is copied into it here too,
+	 * and a state holds this frame's picture whether the frame was shown or
+	 * not (Chimera's turbo states check). */
+#if defined(CHIMERA_GUEST_GL)
+	if (!chimera_gl_available() && !g_vkUp)
+#endif
+		GetVideoBgra();
 #if defined(CHIMERA_GUEST_GL)
 	if (chimera_gl_available() && renderer != nullptr)
 		chimera_gl_state_saving();
