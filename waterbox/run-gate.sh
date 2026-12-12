@@ -1460,7 +1460,11 @@ fi
 # greenzone), so the core's own copy of the last picture READ is no help, and
 # the six frames after the load must come back exactly. The control is the same
 # run with CHIMERA_NO_STATE_SAVING=1, the engine leaving the core untold, where
-# they must NOT.
+# they used to NOT come back. Since 2026-12-12 the core reads the picture out on
+# every frame itself (Chimera's turbo states check: reading it changes the
+# heap and Mesa's state, so it must happen on every frame), so the picture of
+# every frame is in every state, told or not: the untold run must now come back
+# exactly too, and it is what proves the read on every frame.
 #
 # WHAT THE SECOND HALF COUNTS, and why: triangle.elf's picture through this
 # renderer is one lit pixel, far under what the probe calls a wrong picture.
@@ -1504,12 +1508,12 @@ else
 			report "gl:picture-after-load" FAIL "a load did not land on the frame before the ones compared, so nothing was measured (see $pal/menu.log, $pal/told.log)"
 		elif ! grep -q "^settle-probe: every frame drawn after the load is the picture it was" "$pal/menu.log"; then
 			report "gl:picture-after-load" FAIL "the menu after a load: $(grep -m1 '^settle-probe: the picture is wrong' "$pal/menu.log" || echo 'the probe gave no verdict') (see $pal/menu.log)"
-		elif [ "$(exact "$pal/untold.log")" -ne 0 ]; then
-			report "gl:picture-after-load" FAIL "the control handed back a frame with the core left untold ($(exact "$pal/untold.log") of 6 exact): the copy is not what brings it back, or the engine told the core anyway (see $pal/untold.log)"
+		elif [ "$(exact "$pal/untold.log")" -ne 6 ]; then
+			report "gl:picture-after-load" FAIL "with the core left untold the last frame drawn did not come back ($(exact "$pal/untold.log") of 6 exact): the picture is not read out on every frame (see $pal/untold.log)"
 		elif [ "$(exact "$pal/told.log")" -ne 6 ]; then
 			report "gl:picture-after-load" FAIL "the last frame drawn did not come back from a load: $(exact "$pal/told.log") of 6 frames exact (see $pal/told.log)"
 		else
-			report "gl:picture-after-load" PASS "six frames of a menu drawn right after a load are the pictures they were; a frame drawn once comes back from a state nobody looked at, and with the core left untold it does not"
+			report "gl:picture-after-load" PASS "six frames of a menu drawn right after a load are the pictures they were; a frame drawn once comes back from a state nobody looked at, told or untold (the picture is read out on every frame)"
 		fi
 	fi
 fi
@@ -1533,8 +1537,9 @@ fi
 #  - six frames drawn right after one load are the pictures they were, and a
 #    frame drawn once (triangle.elf) comes back from a state taken of a frame
 #    nobody read a picture from: the core fetches the picture when the engine
-#    says a state is about to be taken. The control leaves the core untold
-#    (CHIMERA_NO_STATE_SAVING=1), and the frame must then NOT come back;
+#    says a state is about to be taken, and since 2026-12-12 on every frame
+#    as well; left untold (CHIMERA_NO_STATE_SAVING=1) it must come back
+#    too, which is what proves the read on every frame;
 #  - with a disc (FLYCAST_GFX_DISC): a frame the game draws is shown on the
 #    frame OpenGL shows it. Flycast's Vulkan renderer hands a frame over when
 #    the game points the display at it, a field or two after drawing it; its
@@ -1631,12 +1636,12 @@ else
 			report "vk:picture-after-load" FAIL "a load did not land on the frame before the ones compared, so nothing was measured (see $vk/probe.log, $vk/told.log)"
 		elif [ "$(vkexact "$vk/probe.log")" -ne 6 ]; then
 			report "vk:picture-after-load" FAIL "$(vkexact "$vk/probe.log") of 6 frames of the menu after a load came back exactly (see $vk/probe.log)"
-		elif [ "$(vkexact "$vk/untold.log")" -ne 0 ]; then
-			report "vk:picture-after-load" FAIL "the control handed back a frame with the core left untold ($(vkexact "$vk/untold.log") of 6 exact): the copy is not what brings it back, or the engine told the core anyway (see $vk/untold.log)"
+		elif [ "$(vkexact "$vk/untold.log")" -ne 6 ]; then
+			report "vk:picture-after-load" FAIL "with the core left untold the frame drawn once did not come back ($(vkexact "$vk/untold.log") of 6 exact): the picture is not read out on every frame (see $vk/untold.log)"
 		elif [ "$(vkexact "$vk/told.log")" -ne 6 ]; then
 			report "vk:picture-after-load" FAIL "a frame drawn once did not come back from a load: $(vkexact "$vk/told.log") of 6 frames exact (see $vk/told.log)"
 		else
-			report "vk:picture-after-load" PASS "six frames of the menu drawn right after a load are bit for bit the pictures they were; a frame drawn once comes back from a state nobody looked at, and with the core left untold it does not"
+			report "vk:picture-after-load" PASS "six frames of the menu drawn right after a load are bit for bit the pictures they were; a frame drawn once comes back from a state nobody looked at, told or untold (the picture is read out on every frame)"
 		fi
 
 		vkf=${FLYCAST_VK_FRAME:-3996}

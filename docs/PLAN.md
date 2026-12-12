@@ -1772,3 +1772,84 @@ out on every frame, or read out without touching the heap; that is left
 for a decision. The check itself also fails under `--gpu` for a reason
 that is not the picture: each of its runs starts from a load, and after a
 load the GPU bridge hands out new GL object numbers (`g_name_marks`).
+
+## 2026-12-12: the OpenGL and Vulkan renderers read the picture out on every frame
+
+What the section above left for a decision was decided by Chimera's owner on
+2026-12-11 for the cores that draw on the GPU: draw always, and let Turbo
+skip only the copy out. Under opengl, opengl-hw and vulkan-hw the core now
+reads the picture out of the renderer (`GetVideoBgra`) at the end of every
+frame, and when the frontend asks for it on that frame it gets that one
+(`g_glFetched`, in the state, cleared at the start of each frame). A Turbo
+seek skips only the frontend's own copy of `g_video`. `g_video` stays in
+the state and `StateSaving` still fills it.
+
+That changes what the gate's `gl:picture-after-load` and
+`vk:picture-after-load` controls see. Their control run leaves the core
+untold that a state is coming (`CHIMERA_NO_STATE_SAVING=1`) on frames
+nobody asked a picture of, and the frame drawn once used to NOT come back
+from a load. Now the core has read that frame itself, so it is in every
+state and comes back told or untold. Both legs now require the untold run
+to come back exactly too: that is what proves the read on every frame,
+and with main's package it does not come back (0 of 6).
+
+These kept a state different after each load of the same state,
+whatever was drawn:
+
+- the GL context's number (`s_chimera_gl_context`, patch 0015) and the
+  Vulkan device's handle (`g_vkDevice`) are now `ECL_INVISIBLE`: Chimera
+  gives a new one after every load. Out of the state they still hold the
+  one from before the load, which is never the new one, so the renderer is
+  made again as before.
+- patch 0015's log line when it rebuilds the renderer printed both context
+  numbers; the text stayed behind on the stack, which a state holds. It no
+  longer prints them.
+
+**Measured** with Chimera's check (`chimera-run --gpu
+--check-turbo-states 100,200,300`) on 300 recorded frames of `triangle.elf`
+with nothing pressed, on jaffanator01 (chimera-dev, Chimera 99aae0d5,
+llvmpipe and lavapipe from Mesa 25.2.8: software GL and Vulkan, no real
+card).
+
+| Renderer | main (77dbf41) | this change |
+|---|---|---|
+| opengl | differs: 3,425,338 bytes in 642 places (`glcache`, `GetVideoBgra::rgb`, `g_video`, `mal`, ...) | the same (states of 13,109,132 bytes) |
+| opengl-hw | differs: 3,387,912 bytes in 12 places (`g_name_marks`, `glcache`, `s_chimera_frame_pixels`, `s_chimera_gl_context`, ...) | the same (3,667,852 bytes) |
+| vulkan-hw | differs: 8,689,609 bytes in 82,398 places (`g_vkDevice`, `mal`, ...) | differs: 36 bytes in 9 places, as two drawn runs do (below) |
+| software | the same (3,962,764 bytes) | the same |
+
+Time for the 300 frames (a whole `chimera-run`, `--gpu`), main's package
+and this one run one after the other, three rounds, on a machine shared
+with other jobs:
+
+| Renderer | Turbo, main | Turbo, this change | drawn, main | drawn, this change |
+|---|---|---|---|---|
+| opengl | 3.23 to 3.27 s | 13.7 to 14.0 s | 13.9 to 14.1 s | 13.7 to 14.2 s |
+| opengl-hw | 2.93 to 3.03 s | 3.16 to 3.42 s | 3.20 to 3.36 s | 3.18 to 3.19 s |
+| vulkan-hw | 6.53 to 6.66 s | 7.41 to 7.92 s | 7.20 to 8.07 s | 7.47 to 8.04 s |
+
+The cost is under opengl: Mesa inside the sandbox reads a picture back in
+about 35 ms, and that is now paid on every frame, so a Turbo seek there
+runs at the speed of playing, about four times slower than before. On the
+bridge the read costs about 1 ms a frame under opengl-hw and 3 to 4 ms
+under vulkan-hw.
+
+Not fixed: under vulkan-hw two runs that BOTH draw every frame, each after a
+load of the same state, still differ in 36 bytes, nine 4-byte values about
+0x140 bytes apart in the heap, with values such as 0x15ca631fcd against
+0x15c9af476e. They look like a time on the host (about 94 seconds in
+nanoseconds) reaching the guest through the Vulkan bridge; where was not
+found. It is not caused by Turbo, so `run-frontend.sh` does not run the
+check under vulkan-hw.
+
+`run-frontend.sh` runs the check under opengl (no `--gpu`, Mesa is inside
+the sandbox) and opengl-hw (`--gpu`; SKIP where the computer gives the
+bridge no GL context). With main's package installed, broken on purpose,
+both failed, naming `glcache` and `g_name_marks`.
+
+With this change, RAM and the last picture after 300 frames are the same
+straight, with a state history every 100 frames and after one rewind to
+frame 150, under opengl, opengl-hw and vulkan-hw. After a load of frame
+150's state in a new process the picture is the same and System RAM
+differs in 3 bytes; that is so under the software renderer too, so it is
+not the GPU.

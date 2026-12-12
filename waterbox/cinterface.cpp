@@ -59,6 +59,10 @@ bool chimera_gl_bridge_offered();
  * knows which one was asked for. */
 static bool g_glUp;
 bool chimera_gl_available() { return g_glUp; }
+/* g_video holds this frame's picture, read out at the end of the frame
+ * (FrameAdvance), on the OpenGL and Vulkan renderers. In a state, as g_video
+ * is: after a load it says g_video is the picture the state brought. */
+static bool g_glFetched;
 
 /* The Renderer setting's "vulkan-hw" (chimera issue 248): Flycast's Vulkan
  * renderer on the Vulkan device Chimera hands the core. waterbox/vk-frontend.cpp
@@ -78,7 +82,13 @@ uint64_t chimera_vk_device_now(void);
 int chimera_vk_rebuild(void);
 void chimera_vk_frame_taken(void);
 }
-static uint64_t g_vkDevice;
+/* g_vkDevice is in no state (ECL_INVISIBLE). Chimera names a new device after
+ * every load, so a state holding it was different after each load of the same
+ * state, and Chimera's turbo states check could not pass on vulkan-hw. After
+ * a load it still names the device from before the load, never the new one;
+ * in a fresh process it is 0 and g_vkStateLoaded is set: the renderer is made
+ * again either way. */
+ECL_INVISIBLE static uint64_t g_vkDevice;
 static bool g_vkStateLoaded;
 /* The picture across a load (StateSaving, GetVideoBgra): g_vkFetched says
  * g_video already holds this frame's picture. Both are in emulated memory, so
@@ -192,6 +202,15 @@ extern "C" { ECL_INVISIBLE int chimera_render_enabled = 1; }
  * what the HOST did a moment ago, not about the machine, so a savestate must
  * neither carry it nor put a stale one back. */
 extern "C" { ECL_INVISIBLE int chimera_gl_state_loaded = 0; }
+
+/* The GL context the OpenGL renderer's objects came from (patches/0015,
+ * gles.cpp, chimera_check_gl_context); 0 before there is one. In no state: the
+ * bridge gives a new context, with a new id, after every load, so a state
+ * holding it was different after each load of the same state, and Chimera's
+ * turbo states check could not pass on opengl-hw. After a load it still holds
+ * the id from before the load, which is never the new one; in a fresh process
+ * it is 0, with the flag above set: the renderer is made again either way. */
+extern "C" { ECL_INVISIBLE uint64_t s_chimera_gl_context = 0; }
 
 /* The wire: FOUR Dreamcast ports, each with the same superset of controls.
  * Order is the frontend's button order and must match waterbox.config - player
@@ -1206,6 +1225,8 @@ ECL_EXPORT void SetAxis(int index, int value)
 	if (index >= 0 && index < AXIS_COUNT) g_axes[index] = (int16_t)value;
 }
 
+ECL_EXPORT uint32_t *GetVideoBgra(void);
+
 ECL_EXPORT void FrameAdvance(uint64_t packed)
 {
 #if defined(CHIMERA_GUEST_VK)
@@ -1216,6 +1237,9 @@ ECL_EXPORT void FrameAdvance(uint64_t packed)
 	if (g_vkUp)
 		chimera_vk_frame_taken();
 	g_vkFetched = false;
+#endif
+#if defined(CHIMERA_GUEST_GL)
+	g_glFetched = false;
 #endif
 	/* Two input channels, and a frame is the UNION of them: the first 64
 	 * buttons arrive packed in this call, while the gate harness (and any
@@ -1238,6 +1262,23 @@ ECL_EXPORT void FrameAdvance(uint64_t packed)
 
 	if (g_loaded)
 		emu.run();
+
+#if defined(CHIMERA_GUEST_GL)
+	/* The OpenGL and Vulkan renderers: the picture is read out of the renderer
+	 * on every frame, whether the frontend asks for it or not. Reading it
+	 * changes more than g_video: the heap, the driver's state (Mesa's own, in
+	 * this memory, under opengl) and the last frame patch 0020 keeps. So a
+	 * frame not read out, as a Turbo seek runs them, left a state megabytes
+	 * apart from one stored on the same frame played (Chimera's turbo states
+	 * check). Chimera's owner chose this for the cores that draw on the GPU on
+	 * 2026-12-11: draw always, and Turbo skips only what is copied out; here
+	 * the frontend's own copy of g_video. */
+	if (g_loaded && (chimera_gl_available() || g_vkUp))
+	{
+		GetVideoBgra();
+		g_glFetched = true;
+	}
+#endif
 }
 
 /* ---- the GD-ROM lid (BTN_DISC_SWAP) ----------------------------------- */
@@ -1352,6 +1393,9 @@ ECL_EXPORT uint32_t *GetVideoBgra(void)
 #if defined(CHIMERA_GUEST_GL)
 	if (chimera_gl_available() || g_vkUp)
 	{
+		/* read out already, at the end of this frame (FrameAdvance) */
+		if (g_glFetched)
+			return g_video;
 		/* Flycast already knows how to get its own picture back: the renderer
 		 * keeps it in a framebuffer of its own and hands it over through
 		 * GetLastFrame, which is what a screenshot takes. Reading framebuffer

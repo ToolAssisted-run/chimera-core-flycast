@@ -222,6 +222,30 @@ if [ "$turbo_rc" -eq 0 ] && [ "$(grep -c 'turbo-states frame [0-9]*: the same' "
 else
 	report "turbo-states" FAIL "$(grep -m1 'differs' "$ts/turbo.log") (see tests/work/turbo/turbo.log)"
 fi
+# The same with the renderers that draw with OpenGL: "opengl" (Mesa inside the
+# sandbox) and "opengl-hw" through Chimera's GPU bridge (--gpu). Reading their
+# picture out changes more than the picture (Mesa's own memory, the heap, the
+# last frame patch 0020 keeps), so the core reads it on every frame and a
+# Turbo seek skips only handing it over. opengl-hw says SKIP on a computer that
+# gives the bridge no GL context. Not vulkan-hw: there two runs that both draw
+# every frame, each after a load of the same state, still differ in 36 bytes
+# (docs/PLAN.md, 2026-12-12), so the check cannot pass for a reason that is
+# not Turbo.
+for r in opengl opengl-hw; do
+	gpu=""; [ "$r" = opengl ] || gpu="--gpu"
+	"$crun" --new-project "$ts/$r.chimeraProject" "$package" "$ts/triangle.elf" "$ts/movie.txt" \
+		--settings "{\"renderer\":\"$r\"}" > "$ts/make-$r.log" 2>&1
+	"$crun" --project "$ts/$r.chimeraProject" "$package" --files "$ts" $gpu --check-turbo-states 100,200,300 \
+		> "$ts/turbo-$r.log" 2>&1
+	turbo_rc=$?
+	if grep -q "^chimera gl: no context" "$ts/turbo-$r.log"; then
+		report "turbo-states:$r" SKIP "this computer gives the GPU bridge no GL context"
+	elif [ "$turbo_rc" -eq 0 ] && [ "$(grep -c 'turbo-states frame [0-9]*: the same' "$ts/turbo-$r.log")" -eq 3 ]; then
+		report "turbo-states:$r" PASS "the same with the $r renderer${gpu:+ (--gpu)}"
+	else
+		report "turbo-states:$r" FAIL "$( (grep -m1 '^turbo-states frame' "$ts/turbo-$r.log" || grep -m1 'chimera-run: ' "$ts/turbo-$r.log") | cut -c1-80) $(grep -m1 '^turbo-states   ' "$ts/turbo-$r.log" | cut -c16-80) (see tests/work/turbo/turbo-$r.log)"
+	fi
+done
 
 # --- the bindings the package ships are the machine's when nobody changed them
 # (the base run's project is the machine; its settings are the run's own)

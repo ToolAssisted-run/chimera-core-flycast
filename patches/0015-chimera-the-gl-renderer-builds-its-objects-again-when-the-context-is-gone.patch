@@ -40,10 +40,10 @@ diff --git a/core/rend/gles/gles.cpp b/core/rend/gles/gles.cpp
 +#endif
 +
 +/* chimera: the context the objects above came from; 0 before there is one.
-+   One per process - there is a single GL renderer instance - so a file static
-+   is enough, and a whole-machine savestate restores it like everything else,
-+   which is exactly what makes the mismatch visible after a load. */
-+static u64 s_chimera_gl_context = 0;
++   Defined in the ABI layer (waterbox/cinterface.cpp) in memory no state holds:
++   after a load it still names the context from before the load, never the new
++   one, which is what makes the mismatch visible; a fresh process has 0 there. */
++extern "C" u64 s_chimera_gl_context;
 +
 +/* chimera: ZERO MEANT TWO THINGS, AND ONE OF THEM WAS A LIE (chimera issue 126).
 + *
@@ -102,8 +102,8 @@ diff --git a/core/rend/gles/gles.cpp b/core/rend/gles/gles.cpp
 +
 +	if (s_chimera_gl_context != 0 || afterLoad)
 +	{
-+		WARN_LOG(RENDERER, "chimera: GL objects came from context %llu, now %llu; rebuilding",
-+			(unsigned long long)s_chimera_gl_context, (unsigned long long)live);
++		/* no ids in the text: it stays behind on the stack, which a state holds */
++		WARN_LOG(RENDERER, "chimera: GL objects came from another context; rebuilding");
 +		renderer->Term();
 +		while (glGetError() != GL_NO_ERROR) {}
 +		renderer->Init();
