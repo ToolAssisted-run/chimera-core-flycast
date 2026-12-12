@@ -1850,6 +1850,80 @@ both failed, naming `glcache` and `g_name_marks`.
 With this change, RAM and the last picture after 300 frames are the same
 straight, with a state history every 100 frames and after one rewind to
 frame 150, under opengl, opengl-hw and vulkan-hw. After a load of frame
-150's state in a new process the picture is the same and System RAM
-differs in 3 bytes; that is so under the software renderer too, so it is
-not the GPU.
+150's state in a new process the picture is the same. (This said that
+System RAM then differed in 3 bytes. That run played one frame too many:
+see the next section.)
+
+## 2026-12-12: an allocation record holds no stack bytes (vulkan-hw's turbo states)
+
+What the section above left under vulkan-hw: two runs that both draw every
+frame, each after a load of the same state, differed in 36 bytes, nine
+4-byte values. They looked like a time on the host. Chimera 414da0c9
+(Chimera #810 and #811, miniBox #24 and #25) now keeps the host's values out
+of guest memory: the padding the Vulkan driver wrote, the memory budget,
+the fault trampoline's frame. With this core built again against it, the
+check still found the same 36 bytes in 9 places, at frames 100, 200 and
+300. A copy of `chimera-run` with more ways to compare showed that two runs
+from power-on in two processes, with no load, store the same state (0 bytes
+apart at frames 100 and 300), and that two drawn runs after a load differ in
+the same 36 bytes as a drawn and an undrawn one. So the bytes are not
+Turbo's and not the host's: they depend on what ran before the load.
+
+What they are: each is the 4 bytes after `memoryType` in a
+`VmaAllocationInfo`, the padding before the 8-byte `deviceMemory`, in an
+`Allocation` (`core/rend/vulkan/vmallocator.h`) that the renderer makes
+again after a load, one for each of nine buffers. VMA fills that struct
+member by member and never writes those 4 bytes, and the struct is copied
+onto the heap, so the 4 bytes held whatever a stack held there before. The
+guest's stacks are in no state, so after a load they hold what ran before
+it. (The low half of `deviceMemory` beside them, `0x15`, made the pair read
+as one number of about 90 GB.)
+
+Patch 0022: `Allocation` writes its copy member by member over zeros every
+time it is written (made, moved, or swapped in a move assignment). Zeroing
+the struct before VMA fills it was tried first and was not enough: the
+bytes still differed, because the constructor takes the struct by value and
+a copy on the way can leave the padding out.
+
+Measured on jaffanator01 (chimera-dev, Chimera 414da0c9, llvmpipe and
+lavapipe from Mesa 25.2.8; no real card), `chimera-run --check-turbo-states
+100,200,300` on 300 recorded frames of `triangle.elf` with nothing pressed:
+
+| Renderer | before (928d9b0) | with 0022 |
+|---|---|---|
+| vulkan-hw (`--gpu`) | differs: 36 bytes in 9 places | the same (states of 25,888,654 bytes) |
+| opengl-hw (`--gpu`) | the same | the same (3,667,854 bytes) |
+| opengl | the same | the same (13,076,366 bytes) |
+| software | the same | the same (3,962,766 bytes) |
+
+The vulkan-hw check: 4 runs of 300 frames in 7.7 s.
+
+`run-frontend.sh` now runs the check under vulkan-hw too
+(`turbo-states:vulkan-hw`, `--gpu`). It says SKIP on a computer with no
+Vulkan, and fails when the core was not handed a Vulkan device, since a
+check of a renderer that never ran proves nothing. The workflow's frontend
+job now installs Mesa's software OpenGL and Vulkan (`libegl-mesa0
+libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers`), as chimera-core-rpcs3's
+does, so the test runs there on lavapipe.
+
+Also tested with patch 0022:
+
+- The new test broken on purpose: `run-frontend.sh` with the package built
+  without 0022 failed `turbo-states:vulkan-hw` ("frame 100: differs: 36
+  bytes of memory in 9 places") and passed the other three.
+- RAM and the picture after 300 frames under vulkan-hw are the same
+  straight and after one rewind to frame 150 in the same process.
+- `run-gate.sh` with `CHIMERA_ROOT` set (its `vk:` tests ran): 55 ok,
+  0 failed, 9 skipped (discs and arcade content). `run-frontend.sh`: 7 ok,
+  0 failed, 2 skipped (arcade content). Chimera's test-packages: 0 failed.
+
+A state loaded in a new process: `chimera-run --save-state-file
+150=<file>` stores the state after frame 150 counted from 0, that is after
+151 frames, so a run from it plays 149 frames to reach the straight run's
+300. Played that way, System RAM and the picture are the same as the
+straight run's, under software and under vulkan-hw. Played 150 frames, one
+too many, System RAM differs in 3 bytes (0x11000 to 0x11002), which is what
+the section above reported.
+
+Not proved: a real graphics card, and any game; only `triangle.elf` was
+checked.

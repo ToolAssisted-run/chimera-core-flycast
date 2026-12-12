@@ -227,18 +227,22 @@ fi
 # picture out changes more than the picture (Mesa's own memory, the heap, the
 # last frame patch 0020 keeps), so the core reads it on every frame and a
 # Turbo seek skips only handing it over. opengl-hw says SKIP on a computer that
-# gives the bridge no GL context. Not vulkan-hw: there two runs that both draw
-# every frame, each after a load of the same state, still differ in 36 bytes
-# (docs/PLAN.md, 2026-12-12), so the check cannot pass for a reason that is
-# not Turbo.
-for r in opengl opengl-hw; do
+# gives the bridge no GL context. And vulkan-hw through Chimera's Vulkan bridge
+# (--gpu), which says SKIP on a computer with no Vulkan, and fails if the core
+# was not handed a Vulkan device: a check of a renderer that never ran proves
+# nothing.
+for r in opengl opengl-hw vulkan-hw; do
 	gpu=""; [ "$r" = opengl ] || gpu="--gpu"
 	"$crun" --new-project "$ts/$r.chimeraProject" "$package" "$ts/triangle.elf" "$ts/movie.txt" \
 		--settings "{\"renderer\":\"$r\"}" > "$ts/make-$r.log" 2>&1
 	"$crun" --project "$ts/$r.chimeraProject" "$package" --files "$ts" $gpu --check-turbo-states 100,200,300 \
 		> "$ts/turbo-$r.log" 2>&1
 	turbo_rc=$?
-	if grep -q "^chimera gl: no context" "$ts/turbo-$r.log"; then
+	if [ "$r" = vulkan-hw ] && grep -q "^chimera vk: no Vulkan on this machine" "$ts/turbo-$r.log"; then
+		report "turbo-states:$r" SKIP "this computer has no Vulkan"
+	elif [ "$r" = vulkan-hw ] && ! grep -q "^chimera vk: the bridge was handed over" "$ts/turbo-$r.log"; then
+		report "turbo-states:$r" FAIL "the core was not handed a Vulkan device (see tests/work/turbo/turbo-$r.log)"
+	elif [ "$r" != vulkan-hw ] && grep -q "^chimera gl: no context" "$ts/turbo-$r.log"; then
 		report "turbo-states:$r" SKIP "this computer gives the GPU bridge no GL context"
 	elif [ "$turbo_rc" -eq 0 ] && [ "$(grep -c 'turbo-states frame [0-9]*: the same' "$ts/turbo-$r.log")" -eq 3 ]; then
 		report "turbo-states:$r" PASS "the same with the $r renderer${gpu:+ (--gpu)}"

@@ -41,9 +41,12 @@ builds Chimera itself):
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
   meson ninja-build build-essential cmake pkg-config python3 bison flex \
-  libgl1-mesa-dev libx11-dev libxext-dev libasound2-dev python3-mako python3-packaging
+  libgl1-mesa-dev libx11-dev libxext-dev libasound2-dev python3-mako python3-packaging \
+  libegl-mesa0 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
 ```
 
+The last four are Mesa's software OpenGL and Vulkan, for the turbo states
+tests that run with `--gpu` on a computer with no graphics card.
 Chimera's window needs Qt 6.12 as well. Chimera's `tools/ci-chimera.sh`
 installs it (from Qt's own archives, with aqt) and builds Chimera; the
 workflow keeps Qt in `~/qt` between runs.
@@ -145,7 +148,7 @@ directories in an `actions/cache@v4` cache; on your machine they simply stay.
 
 ### Patches
 
-`extern/flycast` is pinned to pristine upstream. The 19 numbered patches in
+`extern/flycast` is pinned to pristine upstream. The 22 numbered patches in
 `patches/` are applied to it by `waterbox/apply-patches.sh`. There is no
 separate step: `meson.build` runs the script at configure time, so both
 `meson setup build/meson-native` and `setup-guest.sh` apply them.
@@ -158,7 +161,7 @@ The script judges the series as a whole:
 - If the working tree is pristine it applies the series and prints
   `applied: <patch>` for each.
 - If the working tree is exactly what the series leaves behind it prints
-  `already applied: all 19 patches` and changes nothing.
+  `already applied: all 22 patches` and changes nothing.
 - Anything in between is an error that names the files and prints the reset
   command.
 
@@ -373,6 +376,9 @@ and dumps go to `waterbox/tests/work/`.
 | `settings:region` | a machine-shaping setting reaches the guest through the frontend | - |
 | `keybinds` | the package's key bindings become the frontend's defaults | - |
 | `arcade:frontend`, `arcade:keybinds` | an arcade board opened by the frontend | `FLYCAST_ARCADE_ROMS` |
+| `turbo-states`, `turbo-states:opengl` | Chimera's turbo states check (`chimera-run --check-turbo-states 100,200,300`) on 300 frames of `tests/roms/triangle.elf`: the states a Turbo seek stores, frames not drawn, are the same bytes as those stored with every frame drawn, on the software and the opengl renderers | - |
+| `turbo-states:opengl-hw` | the same on the GPU bridge (`--gpu`) | an OpenGL context for the bridge |
+| `turbo-states:vulkan-hw` | the same on the Vulkan bridge (`--gpu`); fails if the core was not handed a Vulkan device | a Vulkan driver |
 
 ## Files the core needs at run time
 

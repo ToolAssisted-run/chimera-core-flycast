@@ -1,0 +1,58 @@
+diff --git a/core/rend/vulkan/vmallocator.h b/core/rend/vulkan/vmallocator.h
+--- a/core/rend/vulkan/vmallocator.h
++++ b/core/rend/vulkan/vmallocator.h
+@@ -20,6 +20,7 @@
+ */
+ #pragma once
+ #include <cinttypes>
++#include <cstring>
+ #include "vulkan.h"
+ #ifndef _MSC_VER
+ #pragma GCC diagnostic push
+@@ -45,6 +46,7 @@
+ 
+ 	Allocation(Allocation&& other) : allocator(other.allocator), allocation(other.allocation),
+ 			allocInfo(other.allocInfo) {
++		keepInfo(other.allocInfo);
+ 		other.allocator = VK_NULL_HANDLE;
+ 		other.allocation = VK_NULL_HANDLE;
+ 	}
+@@ -52,7 +54,9 @@
+ 	Allocation& operator=(Allocation&& other) {
+ 		std::swap(this->allocator, other.allocator);
+ 		std::swap(this->allocation, other.allocation);
+-		std::swap(this->allocInfo, other.allocInfo);
++		VmaAllocationInfo mine = this->allocInfo;
++		keepInfo(other.allocInfo);
++		other.keepInfo(mine);
+ 		return *this;
+ 	}
+ 
+@@ -128,6 +132,27 @@
+ 	Allocation(VmaAllocator allocator, VmaAllocation allocation, VmaAllocationInfo allocInfo)
+ 		: allocator(allocator), allocation(allocation), allocInfo(allocInfo)
+ 	{
++		keepInfo(allocInfo);
++	}
++
++	// chimera: allocInfo holds the members and zeros between them. VMA fills
++	// a VmaAllocationInfo member by member and leaves the 4 bytes after
++	// memoryType alone, and a copy of the struct may or may not take those
++	// bytes along, so they held whatever a stack held before. No savestate
++	// holds the stack, so what the renderer made again after a load stored
++	// different bytes after each load.
++	void keepInfo(const VmaAllocationInfo& from)
++	{
++		VmaAllocationInfo to;
++		std::memset(&to, 0, sizeof(to));
++		to.memoryType = from.memoryType;
++		to.deviceMemory = from.deviceMemory;
++		to.offset = from.offset;
++		to.size = from.size;
++		to.pMappedData = from.pMappedData;
++		to.pUserData = from.pUserData;
++		to.pName = from.pName;
++		std::memcpy(&allocInfo, &to, sizeof(to));
+ 	}
+ 
+ 	VmaAllocator allocator = VK_NULL_HANDLE;

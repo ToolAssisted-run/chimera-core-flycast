@@ -10,7 +10,7 @@ authoritative build recipe; `docs/BUILDING.md` explains it step by step.
 ## Layout
 
 - `extern/flycast` - upstream Flycast, a pinned submodule. Never edited in place.
-- `patches/` - 19 numbered patches applied to `extern/flycast`.
+- `patches/` - 22 numbered patches applied to `extern/flycast`.
 - `meson.build`, `meson_options.txt` - one build for both flavors (`minibox_dir`, `mesa_guest_dir`).
 - `waterbox/sources.sh` - the curated list of upstream sources both flavors compile.
 - `waterbox/cinterface.cpp` - the adapter between Flycast and the guest ABI.

@@ -162,9 +162,13 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
+          # Mesa's software OpenGL (llvmpipe) and Vulkan (lavapipe), for the
+          # turbo-states:opengl-hw and turbo-states:vulkan-hw tests (--gpu):
+          # a runner has no GPU
           sudo apt-get install -y --no-install-recommends \
             meson ninja-build build-essential cmake pkg-config python3 bison flex \
-            libgl1-mesa-dev libx11-dev libxext-dev libasound2-dev python3-mako python3-packaging
+            libgl1-mesa-dev libx11-dev libxext-dev libasound2-dev python3-mako python3-packaging \
+            libegl-mesa0 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
 
       - name: Cache Qt
         uses: actions/cache@v4
