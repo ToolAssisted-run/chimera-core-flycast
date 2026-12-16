@@ -1927,3 +1927,32 @@ the section above reported.
 
 Not proved: a real graphics card, and any game; only `triangle.elf` was
 checked.
+
+## Dead-name reclamation verified against miniBox live-name bitsets (2026-12-16)
+
+Built against miniBox `c655054` and Chimera `fc46f70d` (PR #845), which
+keeps live OpenGL name bitsets in guest memory and returns deleted names up
+to each kind's mark. No changes to Flycast's own code were needed because its
+context rebuild (`Term()` and `glcache.Reset()`) already deletes its live
+OpenGL objects before creating new ones; the +32 textures, +1 framebuffer,
++1 renderbuffer, and +2 programs per load seen before were reclaimed holes
+from temporary test and shader names.
+
+**Tested** on Linux x86-64:
+
+- **NVIDIA GeForce GTX 1060 6GB, 100 chained savestate loads (30 drawn
+  frames each) after frame 900 on a Dreamcast test disc (`240pSuite.cdi`):**
+  all six active OpenGL name kinds stayed completely flat from load 2 to
+  load 100 (`texture=30`, `buffer=7`, `framebuffer=1` after 2 on load 1,
+  `renderbuffer=1`, `vertexarray=2`, `program=8`; `reserveNames` mean
+  0.023 ms, max 0.027 ms).
+- **Pixel check (post-load settle probe):** 0.00% of pixels differed across
+  20 drawn frames after load, and frames 1..4 matched the prior published
+  package bit-for-bit.
+- **Test scripts:** `test-packages` passed 28/28 (0 failed);
+  `waterbox/tests/run-frontend.sh` passed 7 ok, 0 failed, 2 skipped (arcade
+  content); `waterbox/run-gate.sh` passed 55 ok, 0 failed, 9 skipped
+  (commercial disc and arcade tests skipped without external content).
+
+**Not proved.** External commercial Dreamcast discs and arcade boards were
+not run, and Windows and macOS were not run.
